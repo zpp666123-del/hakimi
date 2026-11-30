@@ -1,0 +1,10 @@
+# 构建产物：node build-inline.js 生成，不入库
+index.inline.html
+
+# 依赖（本项目本身零依赖，这里防误提交）
+node_modules/
+
+# 系统杂物
+.DS_Store
+Thumbs.db
+desktop.ini

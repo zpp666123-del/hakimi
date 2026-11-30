@@ -1,0 +1,6 @@
+# 统一用 LF 存储，避免 Windows 贡献者引入换行噪音
+* text=auto eol=lf
+
+*.avif binary
+*.png binary
+*.webp binary
