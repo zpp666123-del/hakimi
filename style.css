@@ -33,6 +33,75 @@ main {
   width: 100%;
   max-width: 1920px;
 }
+/* —— 嵌入式（?embed=1）：只留猫，控件交给宿主页面 —— */
+body.embed {
+  display: grid;
+  align-items: center;
+  justify-items: stretch;
+  min-height: 0;
+  height: 100%;
+  background: var(--cloth);
+}
+body.embed main {
+  padding: 0;
+  max-width: none;
+  height: 100%;
+  display: flex;
+  align-items: center;
+}
+body.embed #viewer {
+  /* 手机横屏那几条 @media 的优先级更高，这里必须压过它们 */
+  max-width: none !important;
+  width: 100%;
+  margin: 0;
+}
+body.embed #stage {
+  /* 铺满宿主给的框，按 cover 裁切（layout() 会自己算 zoom 和居中） */
+  --top-crop: 0;
+  width: 100% !important;
+  height: 100svh !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+  border-radius: 0;
+}
+body.embed .toolbar,
+body.embed .profile,
+body.embed #theme {
+  display: none;
+}
+/* 小窗里唯一的自有控件：点了叫宿主弹全屏 */
+#expand-mini {
+  position: absolute;
+  z-index: 3;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.78);
+  color: #413024;
+  opacity: 0.55;
+  transition:
+    opacity 0.18s ease,
+    background-color 0.18s ease;
+}
+#expand-mini svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#expand-mini:is(:hover, :focus-visible) {
+  opacity: 1;
+  background: #fff;
+}
 button {
   font: inherit;
   color: inherit;
@@ -374,4 +443,9 @@ button:focus-visible,
   #theme:hover {
     background-color: var(--paper);
   }
+}
+
+/* 手机上竖滑优先滚页面，横滑才撸 */
+body.embed #stage {
+  touch-action: pan-y;
 }

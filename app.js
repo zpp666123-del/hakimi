@@ -4477,6 +4477,27 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     stage.dataset.over = String(value);
     stage.dataset.pressed = String(down && value);
   }
+  // —— 嵌入式模式（?embed=1）——
+  // 只留猫和毛，工具栏/页脚/夜间按钮都不渲染，控件交给宿主页面（主页的摸鱼带、右下角小窗）。
+  // 宿主通过 postMessage 控制：发 {type:"hakimi:shuffle"} 换一只；
+  // 点右上角小按钮时回发 {type:"hakimi:fullscreen"}，由宿主弹全屏。
+  if (new URLSearchParams(location.search).get("embed") === "1") {
+    document.body.classList.add("embed");
+    const jump = document.createElement("button");
+    jump.id = "expand-mini";
+    jump.type = "button";
+    jump.setAttribute("aria-label", "全屏撸猫");
+    jump.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#full"/></svg>';
+    jump.onclick = (event) => {
+      event.stopPropagation();
+      if (window.parent !== window) window.parent.postMessage({ type: "hakimi:fullscreen" }, "*");
+      else location.href = location.pathname;
+    };
+    document.querySelector(".playfield").appendChild(jump);
+    addEventListener("message", (event) => {
+      if (event.data && event.data.type === "hakimi:shuffle") shuffle.onclick();
+    });
+  }
   function point(e) {
     const r = stage.getBoundingClientRect();
     const rotated = turned();
