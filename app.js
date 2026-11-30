@@ -4459,15 +4459,58 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     }
   }
   retry.onclick = () => (ready ? choose(selected) : init());
-  // 唯一的入口：点一下随机换一只。花纹不重复，胖瘦 / 大小各在整档里等概率抽一档。
-  const randomStep = (count) => Math.floor(Math.random() * count);
+  // 唯一的入口：点一下换一只。
+  // 每次独立随机会撞车 —— 5 只里有 40% 的概率出现重复花纹，相邻两只还有 9% 胖瘦一模一样，
+  // 看着就不像随机。改成洗牌袋：花纹 14 张、胖瘦 11 张、大小 11 张各洗一副，一张张发，发完再洗。
+  // 一轮之内不重复，且每次点下去花纹 / 胖瘦 / 大小三项一定都变。
+  // minStep 是「和上一张至少差几档」，防止发到相邻档位（变化小到看不出来）。
+  class Bag {
+    constructor(count, start, minStep) {
+      this.count = count;
+      this.minStep = minStep || 1;
+      this.last = start;
+      this.deck = [];
+      // 第一次洗牌先把当前这张抽走，开局那一只不会立刻又抽到
+      this.pending = start;
+    }
+    refill() {
+      const deck = [];
+      for (let i = 0; i < this.count; i += 1) if (i !== this.pending) deck.push(i);
+      if (!deck.length) for (let i = 0; i < this.count; i += 1) deck.push(i);
+      this.pending = -1;
+      this.deck = deck;
+    }
+    deal() {
+      if (!this.deck.length) this.refill();
+      // 在还剩下的牌里挑一张：优先挑和上一张够远的，等概率抽；
+      // 万一剩下的全都挨得太近，就挑最远的那张，总比原地不动强
+      const far = [];
+      let pick = 0;
+      let bestGap = -1;
+      for (let i = 0; i < this.deck.length; i += 1) {
+        const gap = Math.abs(this.deck[i] - this.last);
+        if (gap >= this.minStep) far.push(i);
+        if (gap > bestGap) {
+          bestGap = gap;
+          pick = i;
+        }
+      }
+      if (far.length) pick = far[Math.floor(Math.random() * far.length)];
+      const card = this.deck[pick];
+      this.deck[pick] = this.deck[this.deck.length - 1];
+      this.deck.pop();
+      this.last = card;
+      return card;
+    }
+  }
+  const coatBag = new Bag(coatIds.length, coatIds.indexOf(selected), 1);
+  const sizeBag = new Bag(SIZES.length, proportions.size, 2);
+  const widthBag = new Bag(WIDTHS.length, proportions.width, 2);
   let spinTimer = 0;
   shuffle.onclick = () => {
     if (!ready) return;
-    const pool = coatIds.filter((id) => id !== selected);
-    const next = pool[Math.floor(Math.random() * pool.length)];
-    proportions.set(randomStep(SIZES.length), randomStep(WIDTHS.length));
-    choose(next);
+    proportions.set(sizeBag.deal(), widthBag.deal());
+    choose(coatIds[coatBag.deal()]);
     shuffle.dataset.spin = "true";
     clearTimeout(spinTimer);
     spinTimer = setTimeout(() => delete shuffle.dataset.spin, 480);
