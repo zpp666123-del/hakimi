@@ -3005,7 +3005,10 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         const dx = x - f.m[0],
           dy = y - f.m[1],
           along = f.ax * dx + f.ay * dy;
-        const gain = smooth(-8, 67, along);
+        // 素材里拇指和掌心之间本来就留着一道透明的缝（就是虎口的折痕）。
+        // 拇指一上来就整段转开，这道缝会被撕成一道豁口，底下露出猫毛。
+        // 把拇指的启动点往指尖挪一段，指根这片先钉死在原位，缝就只被拉开一点点。
+        const gain = smooth(id === 4 ? 26 : -8, id === 4 ? 100 : 67, along);
         const boundary = id === 4 ? 1 - smooth(462, 512, y) : 1 - smooth(274, 319, y);
         const amt = gain * boundary;
         const flex = along * j.first + Math.max(0, along - f.prox) * (j.second - j.first);
