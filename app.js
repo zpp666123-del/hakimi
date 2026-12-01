@@ -2614,7 +2614,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       { m: [306, 294], p: [217, 179], tip: [145, 102], splay: -0.064, curl: 0.74 },
       { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.071, curl: 1.02 },
       { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.232, curl: 1.24 },
-      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.24, curl: 0.81 },
+      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.432, curl: 0.81 },
     ];
     function poseDigits(tips) {
       return baseDigits.map((f, i) => {
@@ -2867,10 +2867,10 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
             (bearing * (0.78 + 0.16 * firm - 0.5 * this.tuck) - 0.2 * this.altitude) * (1 - 0.9 * g) -
             0.1 * g;
           const flex = clamp(
-            0.15 +
+            0.05 +
               0.53 * Math.max(0, this.tuck) -
               0.15 * Math.max(0, -this.tuck) +
-              0.25 * firm +
+              0.12 * firm +
               0.48 * this.altitude +
               0.62 * g,
             0,
@@ -2890,7 +2890,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
               flex,
               first: -0.16 * flex * f.curl + 0.023 * open,
               second: -0.6 * flex * f.curl + 0.052 * open,
-              wide: 0.029 * bearing * (1 - 0.22 * g),
+              wide: 0.012 * bearing * (1 - 0.22 * g),
               slipX: -(19 + 3 * i) * this.dx * bearing,
               slipY: -(15 + 2 * i) * this.dy * bearing,
             };
