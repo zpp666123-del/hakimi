@@ -3743,12 +3743,18 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
             f = u - ix,
             baseline = photo.edge[ix] + f * (photo.edge[ix + 1] - photo.edge[ix]);
           const index = 4 * (w * y + x) + 3;
+          // 指尖这一团毛会一直铺到手指本身里面去，而且是实心不透明的——铺到指甲上就成了一块
+          // 灰乎乎的污渍，长毛猫的指尖看着像被啃掉半个。这里按"离指甲边缘有多深"把它收掉：
+          // 紧贴手指轮廓的那几像素还留着（毛依然压在指尖边上），再往里就渐隐。
+          const inside = x > lo && x < hi ? Math.min(x - lo, hi - x) : 0;
+          const rim = 1 - smooth(2, 12, inside);
           for (let level = 0; level < 2; level++) {
             const end = level ? depth : depth * 0.6 - 13;
             const opacity =
               fringeAlpha(photo, u, baseline, along - end, scale, 1.2) *
               (1 - smooth(27, 35, Math.abs(across))) *
-              smooth(-37, -29, along);
+              smooth(-37, -29, along) *
+              rim;
             if (opacity < 1) continue;
             shapes[level].data[index] = opacity;
             minX = Math.min(minX, x);
