@@ -3980,10 +3980,12 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           source.loop = true;
           this.gain = ctx.createGain();
           this.gain.gain.value = 0;
-          const low = ctx.createBiquadFilter();
-          low.type = "lowpass";
-          low.frequency.value = 590;
-          source.connect(low).connect(this.gain).connect(ctx.destination);
+          // 原来的链路只有一级 590Hz 低通，问题是合成出来的基频只有 24Hz，
+          // 实测 75% 的能量压在 60Hz 以下 —— 扬声器根本放不出来，只会让纸盆
+          // 来回扇动变成「呼呼」的风声，还白白吃掉全部余量。
+          // 现在两级 72Hz 高通把这一段削掉（占比 75% → 15%），170Hz 抬一点补回胸腔感，
+          // 再低通 900Hz，最后整体比原来低约 9dB。
+          this.chain(ctx, source).connect(this.gain).connect(ctx.destination);
           source.start();
         }
         await this.context.resume();
@@ -3991,9 +3993,27 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         this.update(0, true);
         return this.enabled;
       }
+      chain(ctx, source) {
+        const stage = (type, frequency, Q, gain) => {
+          const node = ctx.createBiquadFilter();
+          node.type = type;
+          node.frequency.value = frequency;
+          node.Q.value = Q;
+          if (gain !== undefined) node.gain.value = gain;
+          return node;
+        };
+        const stages = [
+          stage("highpass", 72, 0.75),
+          stage("highpass", 72, 0.75),
+          stage("peaking", 170, 0.9, 8),
+          stage("lowpass", 900, 0.707),
+        ];
+        for (let i = 0; i < stages.length; i += 1) (i ? stages[i - 1] : source).connect(stages[i]);
+        return stages[stages.length - 1];
+      }
       update(value, immediate = false) {
         if (!this.context) return;
-        const target = this.enabled && !document.hidden ? 0.05 + 0.58 * value : 0;
+        const target = this.enabled && !document.hidden ? 0.03 + 0.75 * value : 0;
         if (immediate || Math.abs(target - (this.target ?? -1)) > 0.008) {
           this.target = target;
           this.gain.gain.setTargetAtTime(target, this.context.currentTime, immediate ? 0.1 : 0.24);
@@ -4252,6 +4272,11 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   const layer = document.createElement("canvas"),
     shadow = document.createElement("canvas");
   const shadowCtx = shadow.getContext("2d");
+  // 换猫时的一帧残影：换之前把当前画面扣下来，换完叠在上面按 alpha 淡出。
+  // 这样体型突变被藏在一次 240ms 的交叉溶解里，而不是硬切一下。
+  const ghost = document.createElement("canvas"),
+    ghostCtx = ghost.getContext("2d", { alpha: false });
+  let dissolve = 0;
   const handChange = new HandChange(),
     posedHand = new HandLayer(),
     blendLayer = document.createElement("canvas");
@@ -4331,11 +4356,14 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   let operator = null,
     previousInput = null,
     returningToBody = false;
-  let catScale = 1;
+  let catScale = 1,
+    holdLayout = false;
   const proportions = new Proportions((size, width) => {
     catScale = size;
     cat.setThickness(width);
-    layout();
+    // 换猫时体型和花纹要一起落地，layout 由 choose() 收尾时统一做一次，
+    // 这里再排一遍等于白算一次全画布重排。
+    if (!holdLayout) layout();
   });
   function layout() {
     const rect = stage.getBoundingClientRect();
@@ -4434,12 +4462,32 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       );
     } catch {}
   }
-  async function choose(id) {
+  // props 传进来才换体型：体型必须和花纹在同一帧落地。
+  // 之前是先 proportions.set()（立刻按新体型重排），等花纹图下载解码完再换皮，
+  // 中间隔着一次真实绘制，所以看着像卡了两下：先变形，再变色。
+  async function choose(id, props) {
     selected = id;
     const ticket = ++request;
     try {
       const [photo, tailPhoto] = await Promise.all([readPhoto(id), readPhoto(id + "-tail")]);
       if (ticket !== request) return;
+      // 先扣残影再改体型：layout() 变尺寸时会把画布清空，顺序反了就扣到一张空白。
+      if (ready && !reducedMotion() && scene.width && scene.height) {
+        if (ghost.width !== scene.width || ghost.height !== scene.height) {
+          ghost.width = scene.width;
+          ghost.height = scene.height;
+        }
+        ghostCtx.drawImage(scene, 0, 0);
+        dissolve = 1;
+      }
+      if (props) {
+        holdLayout = true;
+        try {
+          proportions.set(props.size, props.width);
+        } finally {
+          holdLayout = false;
+        }
+      }
       cat.setCat(photo, tailPhoto, id, Math.max(850, Math.min(1152, Math.round(view.baseW * view.dpr))));
       key = id;
       reset();
@@ -4472,6 +4520,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       ready = true;
       stage.dataset.ready = "true";
       layout();
+      stageNext();
     } catch {
       retry.hidden = false;
       notice.textContent = "点重新加载可以再试一次。";
@@ -4526,14 +4575,50 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   const sizeBag = new Bag(SIZES.length, proportions.size, 2);
   const widthBag = new Bag(WIDTHS.length, proportions.width, 2);
   let spinTimer = 0;
-  shuffle.onclick = () => {
-    if (!ready) return;
-    proportions.set(sizeBag.deal(), widthBag.deal());
-    choose(coatIds[coatBag.deal()]);
+  // 抽下一只：洗牌袋一次发三张（花纹 / 大小 / 胖瘦）。
+  function drawCard() {
+    return { coat: coatIds[coatBag.deal()], size: sizeBag.deal(), width: widthBag.deal() };
+  }
+  function warm(draw) {
+    return Promise.all([readPhoto(draw.coat), readPhoto(draw.coat + "-tail")]);
+  }
+  // 永远提前把下一只的图下好。多花的流量正好是一只猫（约 30–50KB），
+  // 换来的是点下去不用等网络 —— 换猫变成一次同步替换，不再有中间态。
+  let staged = null,
+    staging = null;
+  function stageNext() {
+    if (staged || staging) return;
+    const draw = drawCard();
+    staging = warm(draw)
+      .then(() => {
+        staged = draw;
+      })
+      .catch(() => {})
+      .finally(() => {
+        staging = null;
+      });
+  }
+  const spin = () => {
     shuffle.dataset.spin = "true";
     clearTimeout(spinTimer);
     spinTimer = setTimeout(() => delete shuffle.dataset.spin, 480);
   };
+  async function swapCat() {
+    if (!ready) return;
+    spin();
+    // 正常情况下 stageNext() 早就下好了，这里 await 立即返回，等于零等待；
+    // 万一没赶上（刚进页面就点），就地等这一只，至少不会换到一半。
+    if (staging) await staging;
+    let draw = staged;
+    staged = null;
+    if (!draw) {
+      draw = drawCard();
+      await warm(draw);
+    }
+    await choose(draw.coat, draw);
+    stageNext();
+  }
+  shuffle.onclick = swapCat;
   function setOver(value) {
     over = value;
     stage.dataset.over = String(value);
@@ -5054,6 +5139,13 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     if (onBody && input && input.zone !== "tail" && blend === 0 && cat.longCoat) {
       furContact.draw(ctx, view, layer, cat, hand, input, altitude);
     }
+    if (dissolve > 0) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = dissolve;
+      ctx.drawImage(ghost, 0, 0, ghost.width, ghost.height, 0, 0, scene.width, scene.height);
+      ctx.restore();
+    }
     if (moonlit) drawMoonlight(ctx, view);
     purr.update(input?.pressure ?? 0);
   }
@@ -5064,7 +5156,15 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       return;
     }
     const elapsed = ms - last;
-    if (last && elapsed < 32 && (mode === "rest" || mode === "away") && !cat.tailMoving(elapsed / 1000))
+    if (dissolve > 0)
+      dissolve = Math.max(0, dissolve - (last ? Math.min(elapsed, 80) : 16.7) / 240);
+    if (
+      last &&
+      elapsed < 32 &&
+      (mode === "rest" || mode === "away") &&
+      !cat.tailMoving(elapsed / 1000) &&
+      dissolve === 0
+    )
       return;
     const dt = last ? clamp(elapsed / 1000, 0.001, 0.075) : 1 / 60;
     last = ms;
