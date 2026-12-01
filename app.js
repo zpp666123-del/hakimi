@@ -2609,12 +2609,14 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       }
       return shapes;
     }
+    // straight：远端指节绕指间关节外旋的角度（度），正负对应各指自己的外展方向，
+    // 用来抵消素材里手指自带的内钩，让指头是伸开的而不是扣着。
     const baseDigits = [
-      { m: [250, 310], p: [166, 231], tip: [93, 162], splay: 0.05, curl: 0.98 },
-      { m: [306, 294], p: [217, 179], tip: [145, 102], splay: -0.064, curl: 0.74 },
-      { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.071, curl: 1.02 },
-      { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.232, curl: 1.24 },
-      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.432, curl: 0.81 },
+      { m: [250, 310], p: [166, 231], tip: [93, 162], splay: 0.05, curl: 0.98, straight: 12 },
+      { m: [306, 294], p: [217, 179], tip: [145, 102], splay: 0.038, curl: 0.74, straight: 8 },
+      { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.139, curl: 1.02, straight: 6 },
+      { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.126, curl: 1.24, straight: 8 },
+      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.432, curl: 0.81, straight: -10 },
     ];
     function poseDigits(tips) {
       return baseDigits.map((f, i) => {
@@ -2628,6 +2630,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           ax: dx / length,
           ay: dy / length,
           prox: Math.hypot(f.p[0] - f.m[0], f.p[1] - f.m[1]),
+          straight: ((f.straight || 0) * Math.PI) / 180,
         };
       });
     }
@@ -2642,7 +2645,9 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         [83, 350],
       ],
       thumb: [
-        [0, 320],
+        [0, 272],
+        [60, 272],
+        [96, 300],
         [148, 320],
         [181, 376],
         [214, 437],
@@ -3009,8 +3014,22 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           by = dy + f.ay * flex + f.ax * cross * j.wide;
         const friction = amt * clamp(along / (f.prox * 1.8));
         const bend = j.flex * Math.sin(Math.PI * clamp(along / (f.prox * 1.88))) * 7 * f.curl;
-        out[0] = x + amt * (j.co * bx - j.si * by - dx + f.ay * bend) + friction * j.slipX;
-        out[1] = y + amt * (j.si * bx + j.co * by - dy - f.ax * bend) + friction * j.slipY;
+        // 远端指节绕指间关节外旋，抵消素材自带的内钩；近关节处平滑过渡，避免折角。
+        let ox = bx,
+          oy = by;
+        if (f.straight) {
+          const kx = f.ax * f.prox,
+            ky = f.ay * f.prox,
+            an = f.straight * smooth(0, 14, along - f.prox),
+            ac = Math.cos(an),
+            as = Math.sin(an),
+            ux = bx - kx,
+            uy = by - ky;
+          ox = kx + ux * ac - uy * as;
+          oy = ky + ux * as + uy * ac;
+        }
+        out[0] = x + amt * (j.co * ox - j.si * oy - dx + f.ay * bend) + friction * j.slipX;
+        out[1] = y + amt * (j.si * ox + j.co * oy - dy - f.ax * bend) + friction * j.slipY;
       }
       point(x, y, out, offset = 0) {
         let u = x - pad[0],
