@@ -2693,7 +2693,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       { m: [306, 294], p: [217, 179], tip: [145, 102], splay: 0.038, curl: 0.74, straight: 8 },
       { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.139, curl: 1.02, straight: 6 },
       { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.126, curl: 1.24, straight: 8 },
-      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.24, curl: 0.81 },
+      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.24, curl: 0.81, straight: -12 },
     ];
     function poseDigits(tips) {
       return baseDigits.map((f, i) => {
@@ -2707,12 +2707,13 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           ax: dx / length,
           ay: dy / length,
           prox: Math.hypot(f.p[0] - f.m[0], f.p[1] - f.m[1]),
-          // 拇指的指间关节只能往掌侧屈，不能反向外旋。曾给过拇指一个负的
-          // straight 想让它显得"展开"，结果远端指节绕关节往回折，像反关节。
-          // 这里把拇指钉死在顺向，任凭参数怎么改都不许越过这道限位。
+          // 拇指的指间关节（二关节）：straight 为正会把远节往外旋、整根拇指
+          // 摊成一条直线往后反弓；为负才让远节往掌侧扣回来，形成自然的 L 形折角。
+          // 但负得过头又会像反关节一样折回去，所以这里给拇指钉死一道双向限位
+          // −12°~0°：反弓的方向不许走，反折的方向也不许越，任凭参数怎么改都安全。
           straight:
             i === 4
-              ? Math.max(0, ((f.straight || 0) * Math.PI) / 180)
+              ? clamp((f.straight || 0) * (Math.PI / 180), -12 * (Math.PI / 180), 0)
               : ((f.straight || 0) * Math.PI) / 180,
         };
       });
