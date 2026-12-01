@@ -2610,7 +2610,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       return shapes;
     }
     const baseDigits = [
-      { m: [250, 310], p: [166, 231], tip: [93, 162], splay: -0.225, curl: 0.98 },
+      { m: [250, 310], p: [166, 231], tip: [93, 162], splay: 0.05, curl: 0.98 },
       { m: [306, 294], p: [217, 179], tip: [145, 102], splay: -0.064, curl: 0.74 },
       { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.071, curl: 1.02 },
       { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.232, curl: 1.24 },
