@@ -1887,6 +1887,8 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         this.state = neutral();
         this.time = 0;
         this.tip.depth = 0;
+        // 猫自己的小动作（不依赖输入）：摸够了会自己慢慢摆尾；没人理时会偶尔甩尾、沉身子
+        this.alive = { sway: 0, hold: 0, phase: 0, flick: 0, flickDir: 1, sink: 0, idle: 0, cue: null, cueT: 0, wait: 3.4 };
         this.hasMesh = false;
         this.trail.fill(0);
         this.combX.fill(0);
@@ -2254,12 +2256,77 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         const grainY = clamp((s.y - 0.47) * 2.1, -0.46, 0.46);
         const withGrain = s.dirX + s.dirY * grainY;
         s.nap = s.glide * clamp(withGrain + 0.67 * s.dirY * (1 - Math.abs(s.dirX)), -1, 1);
+        this.aliveTick(dt, active && zone !== "tail", quiet);
+      }
+      // 猫不能只会「鼠标做什么就做什么」：这里排两件它自己的事。
+      // 一是摸够了（连续在 3 秒以上）尾巴自己慢慢摆起来，摆的频率跟着呼噜强度走，停手后再摆一会儿才收；
+      // 二是长时间没人理的时候，隔几秒随机甩一下尾巴或者沉一下身子。
+      aliveTick(dt, petting, quiet) {
+        const a = this.alive,
+          s = this.state;
+        if (petting) {
+          a.idle = 0;
+          a.wait = 3.4 + 3.6 * Math.random();
+          if (s.held >= 3) a.hold = 2.6;
+        } else {
+          a.idle += dt;
+          a.hold = Math.max(0, a.hold - dt);
+        }
+        const goal = petting && s.held >= 3 ? 1 : a.hold > 0 ? 1 : 0;
+        a.sway = follow(a.sway, goal, dt, goal > a.sway ? 0.85 : 0.7);
+        if (a.cue) {
+          a.cueT += dt;
+          const dur = a.cue === "tail" ? 0.78 : 2.4,
+            f = clamp(a.cueT / dur);
+          if (a.cue === "tail") {
+            // 甩尾：快出慢回，尾尖的行程大概 40px，顺带整条身子轻沉一点
+            const swing = f < 0.26 ? smooth(0, 0.26, f) : 1 - smooth(0.26, 1, f);
+            a.flick = a.flickDir * 0.15 * swing;
+            a.sink = -0.3 * smooth(0, 0.2, f) * (1 - smooth(0.3, 1, f));
+          } else {
+            a.flick = 0;
+            a.sink = -smooth(0, 0.46, f) * (1 - smooth(0.58, 1, f));
+          }
+          if (f >= 1) {
+            a.cue = null;
+            a.cueT = 0;
+            a.flick = 0;
+            a.sink = 0;
+          }
+        } else if (a.idle > 8 && !quiet) {
+          a.wait -= dt;
+          if (a.wait <= 0) {
+            a.wait = 4.5 + 5.0 * Math.random();
+            a.cueT = 0;
+            a.flickDir = Math.random() < 0.5 ? -1 : 1;
+            a.cue = Math.random() < 0.6 ? "tail" : "body";
+          }
+        }
+      }
+      tailExtra(k) {
+        const a = this.alive;
+        if (!a || (a.sway < 0.002 && !a.flick)) return 0;
+        // 尾根不能动，越靠尾尖摆幅越大
+        const weight = smooth(0.04, 0.88, k);
+        let extra = 0;
+        if (a.sway >= 0.002)
+          extra +=
+            a.sway * 0.2 * (Math.sin(a.phase - k * 2.2) + 0.28 * Math.sin(a.phase * 0.57 + 1.1));
+        if (a.flick) extra += a.flick * (0.4 + 0.6 * k);
+        return extra * weight;
       }
       tailMoving(dt) {
         const t = this.tail,
           g = this.gesture;
         if (t.releaseAngles) return t.curlDuration > 0 || t.readyToCurl(dt);
         return g.age < g.duration + g.delay;
+      }
+      // 除了尾巴的手势，自己的摆尾 / 甩尾 / 沉身子也要算「还在动」，否则空闲时
+      // 主循环会降到半速甚至停画，这几下就动不起来
+      animating(dt) {
+        if (this.tailMoving(dt)) return true;
+        const a = this.alive;
+        return !!(a && (a.cue || a.flick || a.sink || a.sway > 0.004));
       }
       tailPose(dt, quiet = false) {
         const tail = this.tail,
@@ -2286,18 +2353,26 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           tail.beginCurl(immediate ? 1.3 : g.duration, immediate ? tail.restsAbove : Math.random() < 0.5);
         }
         if (g.age < g.duration + g.delay) g.age += dt * (quiet && !g.beats ? 0.45 : 1);
+        const a = this.alive;
+        if (a.sway > 0.002 || a.flick) {
+          // 摆的频率跟着呼噜强度走：光把手搭着是 2.4 秒一个来回，摸得越起劲越快，最快 1.7 秒
+          const level = clamp(0.4 * this.state.load + 0.6 * this.state.glide),
+            period = 2.75 - 1.05 * level;
+          a.phase += dt * ((Math.PI * 2) / period) * (quiet ? 0.45 : 1);
+        }
         tail.update(dt, (k, base, rest) => {
+          const extra = this.tailExtra(k);
           const age = g.age - k * g.delay;
-          if (age <= 0 || age >= g.duration) return base;
+          if (age <= 0 || age >= g.duration) return base + extra;
           if (g.beats) {
             const lift = swishAt(g.beats, age) * smooth(0.025, 0.34, k);
             const opposite = (tail.restsAbove ? 1 : -1) * (0.24 + (0.61 + 0.15 * k) * rest);
-            return base + (opposite - base) * lift;
+            return base + (opposite - base) * lift + extra;
           }
           const f = clamp(age / g.duration),
             wave = Math.sin(f * Math.PI) ** 2;
           const turn = (g.turn + g.second * Math.sin(f * 2 * Math.PI) + 0.1 * this.state.tail) * wave;
-          return base + (tail.restsAbove ? -turn : turn) * smooth(0.015, 0.945, k);
+          return base + (tail.restsAbove ? -turn : turn) * smooth(0.015, 0.945, k) + extra;
         });
       }
       move(v, trail, out) {
@@ -2309,6 +2384,8 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         dx += (v.ear1 * (0.406 - v.y) * s.earTurn1 + v.ear2 * (0.552 - v.y) * s.earTurn2) * metric;
         dy += (v.ear1 * (v.x - 0.171) * s.earTurn1 + v.ear2 * (v.x - 0.161) * s.earTurn2) / metric;
         dy += (v.y - 0.48) * v.chest * s.breath * 0.023;
+        // 沉身子：跟呼吸同一个形状，只是往脊柱方向收（幅度约呼吸的 2.5 倍），看着是塌下去一下
+        if (this.alive.sink) dy += (v.y - 0.48) * v.chest * this.alive.sink * 0.085;
         dx += (v.x - 0.44) * v.chest * s.breath * 0.007;
         const tissue = v.chest;
         dx += v.travel * tissue * s.shoulderX * (0.42 + 0.58 * v.head);
@@ -2616,7 +2693,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       { m: [306, 294], p: [217, 179], tip: [145, 102], splay: 0.038, curl: 0.74, straight: 8 },
       { m: [359, 270], p: [297, 160], tip: [217, 90], splay: 0.139, curl: 1.02, straight: 6 },
       { m: [414, 267], p: [391, 185], tip: [338, 122], splay: 0.126, curl: 1.24, straight: 8 },
-      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.432, curl: 0.81, straight: -10 },
+      { m: [207, 473], p: [140, 415], tip: [84, 350], splay: -0.24, curl: 0.81 },
     ];
     function poseDigits(tips) {
       return baseDigits.map((f, i) => {
@@ -2630,7 +2707,13 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           ax: dx / length,
           ay: dy / length,
           prox: Math.hypot(f.p[0] - f.m[0], f.p[1] - f.m[1]),
-          straight: ((f.straight || 0) * Math.PI) / 180,
+          // 拇指的指间关节只能往掌侧屈，不能反向外旋。曾给过拇指一个负的
+          // straight 想让它显得"展开"，结果远端指节绕关节往回折，像反关节。
+          // 这里把拇指钉死在顺向，任凭参数怎么改都不许越过这道限位。
+          straight:
+            i === 4
+              ? Math.max(0, ((f.straight || 0) * Math.PI) / 180)
+              : ((f.straight || 0) * Math.PI) / 180,
         };
       });
     }
@@ -2645,9 +2728,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
         [83, 350],
       ],
       thumb: [
-        [0, 272],
-        [60, 272],
-        [96, 300],
+        [0, 320],
         [148, 320],
         [181, 376],
         [214, 437],
@@ -2883,12 +2964,16 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           );
           this.joints = this.fingers.map((f, i) => {
             const side = (i - 1.5) * 0.025 * this.dx * bearing * (1 - 0.7 * g);
-            const angle =
+            let angle =
               f.splay * open +
               side +
               0.046 * (this.dx - 0.49 * this.dy) * bearing * (1 - 0.5 * g) +
               // 拇指单独加大内收，形成对掌，不然只是“握拳”而不是“捏”
               g * (i === 4 ? 0.3 : 0.055);
+            // 掌指关节的生理限位：拇指无论被按压、捏合还是拖动，都不许转过
+            // 这个角度。最初版拇指全程只用到约 −0.4 rad，这里留一点余量钉在
+            // ±0.46（约 26°）；再往外就是关节折反、指尖往回翘，绝对不能出现。
+            if (i === 4) angle = clamp(angle, -0.46, 0.46);
             return {
               co: Math.cos(angle),
               si: Math.sin(angle),
@@ -5171,7 +5256,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
       last &&
       elapsed < 32 &&
       (mode === "rest" || mode === "away") &&
-      !cat.tailMoving(elapsed / 1000) &&
+      !cat.animating(elapsed / 1000) &&
       dissolve === 0
     )
       return;
