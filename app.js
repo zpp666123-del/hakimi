@@ -2950,17 +2950,20 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
           const g = this.grip;
           const bearing = smooth(0.04, 0.54, pressure) * (1 - 0.89 * this.altitude);
           // 捏合：指扇收拢（open 转负即向内合）+ 关节加重弯曲，拇指随 splay 反向压过来
-          const open =
-            (bearing * (0.78 + 0.16 * firm - 0.5 * this.tuck) - 0.2 * this.altitude) * (1 - 0.9 * g) -
-            0.1 * g;
+          const open = clamp(
+            (bearing * (0.78 + 0.16 * firm - 0.5 * Math.max(-0.2, this.tuck)) - 0.2 * this.altitude) * (1 - 0.9 * g) -
+              0.1 * g,
+            -0.2,
+            0.92,
+          );
           const flex = clamp(
             0.05 +
               0.53 * Math.max(0, this.tuck) -
-              0.15 * Math.max(0, -this.tuck) +
+              0.04 * Math.max(0, -this.tuck) +
               0.12 * firm +
               0.48 * this.altitude +
               0.62 * g,
-            0,
+            0.02,
             1,
           );
           this.joints = this.fingers.map((f, i) => {
@@ -2971,16 +2974,16 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
               0.046 * (this.dx - 0.49 * this.dy) * bearing * (1 - 0.5 * g) +
               // 拇指单独加大内收，形成对掌，不然只是“握拳”而不是“捏”
               g * (i === 4 ? 0.3 : 0.055);
-            // 掌指关节的生理限位：拇指无论被按压、捏合还是拖动，都不许转过
-            // 这个角度。最初版拇指全程只用到约 −0.4 rad，这里留一点余量钉在
-            // ±0.46（约 26°）；再往外就是关节折反、指尖往回翘，绝对不能出现。
-            if (i === 4) angle = clamp(angle, -0.46, 0.46);
+            // 掌指关节的生理限位：从右往左推（dx/tuck 为负）时，拇指外展与四指
+            // 背伸角度不能越过生理极限，避免出现反向超伸。
+            if (i === 4) angle = clamp(angle, -0.22, 0.46);
+            else angle = clamp(angle, -0.16, 0.26);
             return {
               co: Math.cos(angle),
               si: Math.sin(angle),
               flex,
-              first: -0.16 * flex * f.curl + 0.023 * open,
-              second: -0.6 * flex * f.curl + 0.052 * open,
+              first: Math.min(0.012, -0.16 * flex * f.curl + 0.023 * open),
+              second: Math.min(0.018, -0.6 * flex * f.curl + 0.052 * open),
               wide: 0.012 * bearing * (1 - 0.22 * g),
               slipX: -(19 + 3 * i) * this.dx * bearing,
               slipY: -(15 + 2 * i) * this.dy * bearing,
