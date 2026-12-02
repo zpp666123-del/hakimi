@@ -4394,9 +4394,6 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   const clamp = (n, a = 0, b = 1) => Math.max(a, Math.min(b, n));
   const follow = (a, b, dt, seconds) => a + (b - a) * -Math.expm1(-dt / seconds);
   const smooth = (t) => t * t * (3 - 2 * t);
-  const params = new URLSearchParams(location.search);
-  const embedded = params.get("embed") === "1";
-  const slowMouse = embedded && params.get("speed") === "slow";
   const heldPressure = 0.9;
   const home = { u: 0.4, v: 0.555 };
   let view,
@@ -4440,9 +4437,8 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     } catch {}
     return null;
   })();
-  const requestedCat = params.get("cat");
+  const requestedCat = new URLSearchParams(location.search).get("cat");
   let lastPointer = null,
-    mouseTarget = null,
     selected = Object.hasOwn(names, requestedCat)
       ? requestedCat
       : Object.hasOwn(names, savedCat?.coat)
@@ -4548,7 +4544,6 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     buttonDown = false;
     pressTravel = 0;
     lastPointer = null;
-    mouseTarget = null;
     force = null;
     pressure = heldPressure;
     altitude = 0;
@@ -4731,7 +4726,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   // 只留猫和毛，工具栏/页脚/夜间按钮都不渲染，控件交给宿主页面（主页的摸鱼带、右下角小窗）。
   // 宿主通过 postMessage 控制：发 {type:"hakimi:shuffle"} 换一只；
   // 点右上角小按钮时回发 {type:"hakimi:fullscreen"}，由宿主弹全屏。
-  if (embedded) {
+  if (new URLSearchParams(location.search).get("embed") === "1") {
     document.body.classList.add("embed");
     const jump = document.createElement("button");
     jump.id = "expand-mini";
@@ -4884,12 +4879,7 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   }
   function reprojectPointer() {
     if (!lastPointer || keyboard || (!down && !over)) return;
-    const p = point(lastPointer);
-    if (slowMouse && lastPointer.pointerType === "mouse") {
-      mouseTarget = p;
-      return;
-    }
-    route(p);
+    route(point(lastPointer));
     if (mode === "stroke") {
       pad = { ...target };
       handU = target.u;
@@ -4898,19 +4888,13 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   }
   window.addEventListener("scroll", reprojectPointer, { passive: true });
   function handle(e) {
-    const followsSlowly = slowMouse && e.pointerType === "mouse" && lastPointer?.pointerType === "mouse";
     down = true;
     lastPointer = { clientX: e.clientX, clientY: e.clientY, pointerType: e.pointerType };
     const sensed =
       e.pressure > 0 &&
       (e.pointerType === "pen" || (e.pointerType === "touch" && Math.abs(e.pressure - 0.5) > 0.018));
     force = sensed ? clamp(e.pressure) : null;
-    const p = point(lastPointer);
-    if (followsSlowly) mouseTarget = p;
-    else {
-      mouseTarget = null;
-      route(p);
-    }
+    route(point(lastPointer));
   }
   function end() {
     cat.tail.release();
@@ -4920,7 +4904,6 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
     buttonDown = false;
     keyboard = false;
     lastPointer = null;
-    mouseTarget = null;
     edgePointer = null;
     setOver(false);
     withdraw();
@@ -5001,20 +4984,6 @@ gl_FragColor=vec4(clamp(c,vec3(0.),vec3(p.a)),p.a);}`,
   });
   function move(dt) {
     age += dt;
-    if (mouseTarget) {
-      // Limit the contact point too, so the fur, tail and hand follow the same motion.
-      const du = mouseTarget.u - operator.u;
-      const dv = mouseTarget.v - operator.v;
-      const distance = Math.hypot(du * view.w, dv * view.h);
-      const maxStep = Math.min(600, view.width * 0.8) * dt;
-      if (distance <= maxStep) {
-        route(mouseTarget);
-        mouseTarget = null;
-      } else {
-        const step = maxStep / distance;
-        route({ u: operator.u + du * step, v: operator.v + dv * step });
-      }
-    }
     if (edgePointer && !edgeMoved && over && mode === "stroke") {
       const contact = reachBody(edgePointer, true);
       if (contact) {
